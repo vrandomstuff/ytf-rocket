@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Single-binary Rust service (edition 2024): a Rocket 0.5 HTTP API wrapping YouTube search via `innertube-rs`, with the `web/dist/` frontend embedded at build time. Hand-written Rust lives in three source files; `build.rs` generates the asset module. No library target, CI, README, or test suite. The API is a subset of the safe-yt-viewer API (`https://raw.githubusercontent.com/vrandomstuff/safe-yt-viewer/refs/heads/master/API.md`), which the top-of-file notes also point at.
+Single-binary Rust service (edition 2024): a Rocket 0.5 HTTP API wrapping YouTube search via `innertube-rs`, with the `web/dist/` frontend embedded at build time. Hand-written Rust lives in three source files; `build.rs` generates the asset module. No library target, README, or test suite; the only CI is the iOS build workflow. The API is a subset of the safe-yt-viewer API (`https://raw.githubusercontent.com/vrandomstuff/safe-yt-viewer/refs/heads/master/API.md`), which the top-of-file notes also point at.
 
 Current state: index -> `search.html` works end to end. `VideoElement.html` links to `/watch.html?v=<id>` and `/channel?c=<id>`; the watch page fetches `${API_BASE_URL}/m3u8/<id>` itself, reads the `#VIDEO_TITLE` line for the `<h1>`, then hands that same text to hls.js as a blob URL. `getM3u8` serves a rewritten two-track master playlist. There is no channel page at all, so `/channel` still 404s — expected, not broken markup.
 
@@ -13,6 +13,14 @@ Current state: index -> `search.html` works end to end. `VideoElement.html` link
 - `pnpm exec prettier` in `web/` is the TS formatter (`.prettierrc` sets `trailingComma: "none"`; it honors `.editorconfig` tabs) but there is no script and the tree is not fully formatted. Format only files you changed.
 - `rustfmt.toml` pins the project conventions (`hard_tabs`, sorted imports, no trailing commas, untouched comments, 160-column `max_width`, `newline_style = "Unix"`) and requires **nightly** rustfmt. The tree has never been formatted with it, so a run still reformats nearly every file. Don't run it as part of unrelated work; treat the config as the target style.
 - Ignore `*~` and `#*#` — Emacs backups/locks, not source. (`#README.md#` is an autosave of a README that is not in the tree.)
+
+## CI
+
+- `.github/workflows/ios.yaml` is the only workflow. It runs on manual dispatch, or on a push to `master` whose commit message contains `[IOS BUILD]` (a job-level `if`, since GitHub cannot filter `push` by message). A macOS runner per push is too expensive otherwise, so a normal commit does not build. It builds the frontend (`pnpm install --frozen-lockfile`, `pnpm build`), then `cargo build --release --target aarch64-apple-ios`, and uploads `target/aarch64-apple-ios/release/ytf-rocket` as the `rocket-server-ios-arm64` artifact. The binary target name is looked up with `cargo metadata`, so renaming the crate keeps working.
+- Two things make the iOS target buildable, and both are load-bearing:
+  - `Cargo.toml` has a `[target.'cfg(target_os = "ios")'.dependencies]` entry for `rquickjs` with the `bindgen` feature. `innertube-rs` always pulls in `rquickjs`, and `rquickjs-sys` 0.14 ships no `aarch64-apple-ios` bindings (it fails with "try the `bindgen` feature instead"). It must be a **normal** dependency, not a build-dependency: edition 2024 uses the v3 resolver, which does not unify build-dependency features with the real dependency graph. Cargo unifies per target, so host builds still use the bundled bindings and never need libclang; the iOS build generates them with bindgen, which finds Xcode's libclang through clang-sys's macOS search paths.
+  - The `Build server` step sets `IPHONEOS_DEPLOYMENT_TARGET: "18.0"`. rustc defaults `aarch64-apple-ios` to iOS 10.0 and passes `-target arm64-apple-ios10.0.0` to clang, but `libSystem.tbd` hides `___chkstk_darwin` below iOS 13, and the C libraries (`rquickjs`, `aws-lc`, `ring`) are compiled against the SDK and do reference it, so the link fails with `Undefined symbols: ___chkstk_darwin`. The variable makes rustc link for 18.0 and makes `cc` (and CMake) pass `-miphoneos-version-min=18.0`. The resulting Mach-O has `minos 18.0.0` — do not lower it below 13.0, and do not remove it in favor of rustc's default.
+- The workflow pins `pnpm` 10 and Node 22; `actions/*@v4` still target Node 20, so the runner emits a deprecation annotation. That is noise, not a failure.
 
 ## Layout
 

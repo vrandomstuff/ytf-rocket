@@ -6,7 +6,6 @@ on:
   push:
     branches:
       - master
-  pull_request:
 
 permissions:
   contents: read
@@ -14,6 +13,11 @@ permissions:
 jobs:
   build:
     name: Build iOS ARM64
+    # Pushes to master are frequent and this is a macOS runner, so only build
+    # when the pushed commit message asks for it. Manual dispatch always runs.
+    # `head_commit` does not exist for workflow_dispatch, but `contains` on a
+    # missing value is just false, and the first operand short-circuits.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[IOS BUILD]')
     runs-on: macos-15
 
     steps:
