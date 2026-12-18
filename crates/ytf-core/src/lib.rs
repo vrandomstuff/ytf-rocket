@@ -24,24 +24,39 @@ pub struct ApiError {
 
 impl ApiError {
 	pub fn badRequest(message: impl Into<String>) -> Self {
-		return Self { kind: ErrorKind::BadRequest, message: message.into() };
+		return Self {
+			kind: ErrorKind::BadRequest,
+			message: message.into()
+		};
 	}
 
 	pub fn serviceUnavailable(message: impl Into<String>) -> Self {
-		return Self { kind: ErrorKind::ServiceUnavailable, message: message.into() };
+		return Self {
+			kind: ErrorKind::ServiceUnavailable,
+			message: message.into()
+		};
 	}
 
 	pub fn badGateway(message: impl Into<String>) -> Self {
-		return Self { kind: ErrorKind::BadGateway, message: message.into() };
+		return Self {
+			kind: ErrorKind::BadGateway,
+			message: message.into()
+		};
 	}
 
 	pub fn internal(message: impl Into<String>) -> Self {
-		return Self { kind: ErrorKind::Internal, message: message.into() };
+		return Self {
+			kind: ErrorKind::Internal,
+			message: message.into()
+		};
 	}
 }
 
 impl std::fmt::Display for ApiError {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+	fn fmt(
+		&self,
+		f: &mut std::fmt::Formatter<'_>
+	) -> std::fmt::Result {
 		return write!(f, "{}", self.message);
 	}
 }

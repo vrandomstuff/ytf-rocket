@@ -14,6 +14,8 @@ max_width = 160
 reorder_imports = true
 reorder_modules = true
 
+fn_params_layout = "Vertical"
+
 wrap_comments = false
 normalize_comments = false
 format_code_in_doc_comments = false

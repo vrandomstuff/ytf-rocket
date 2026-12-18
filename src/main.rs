@@ -76,17 +76,28 @@ pub async fn innertube() -> Result<&'static Innertube, String> {
 }
 
 #[get("/channelMetadata?<channelId>")]
-async fn apiGetChannelMetadata(channelId: String, cache: &rocket::State<ChannelCache>, keyString: &rocket::State<String>) -> Result<String, (Status, String)> {
+async fn apiGetChannelMetadata(
+	channelId: String,
+	cache: &rocket::State<ChannelCache>,
+	keyString: &rocket::State<String>
+) -> Result<String, (Status, String)> {
 	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
 	// Upstream/YouTube failures are reported as 503 instead of panicking; only a
 	// serialization bug can produce a 500.
-	let channel = getChannelMetadata(yt, channelId, cache.inner(), keyString.inner()).await.map_err(toRocketError)?;
+	let channel = getChannelMetadata(yt, channelId, cache.inner(), keyString.inner())
+		.await
+		.map_err(toRocketError)?;
 	return serde_json::to_string(&channel).map_err(|e| (Status::InternalServerError, e.to_string()));
 }
 
 // API
 #[get("/search?<q>&<page>")]
-async fn apiSearch(q: String, page: u64, cache: &rocket::State<SearchCache>, keyString: &rocket::State<String>) -> Result<String, (Status, String)> {
+async fn apiSearch(
+	q: String,
+	page: u64,
+	cache: &rocket::State<SearchCache>,
+	keyString: &rocket::State<String>
+) -> Result<String, (Status, String)> {
 	if page > 20 {
 		return Err((Status::BadRequest, format!("page must be 1-20, got {}", page)));
 	}
@@ -103,7 +114,12 @@ async fn apiSearch(q: String, page: u64, cache: &rocket::State<SearchCache>, key
 // per-hit channel lookup (see `defaultChannelAvatarUrl`). Everything else,
 // including the page cap, matches v2.
 #[get("/search?<q>&<page>")]
-async fn apiSearchV1(q: String, page: u64, cache: &rocket::State<SearchCache>, keyString: &rocket::State<String>) -> Result<String, (Status, String)> {
+async fn apiSearchV1(
+	q: String,
+	page: u64,
+	cache: &rocket::State<SearchCache>,
+	keyString: &rocket::State<String>
+) -> Result<String, (Status, String)> {
 	if page > 20 {
 		return Err((Status::BadRequest, format!("page must be 1-20, got {}", page)));
 	}
@@ -152,7 +168,12 @@ impl<'r> rocket::request::FromRequest<'r> for BaseUrl {
 }
 
 #[get("/m3u8/<videoId>")]
-async fn apiGetM3u8(videoId: &str, keyString: &rocket::State<String>, cache: &rocket::State<M3u8Cache>, baseUrl: BaseUrl) -> Result<String, (Status, String)> {
+async fn apiGetM3u8(
+	videoId: &str,
+	keyString: &rocket::State<String>,
+	cache: &rocket::State<M3u8Cache>,
+	baseUrl: BaseUrl
+) -> Result<String, (Status, String)> {
 	// Cache the parsed renditions, not the signed playlist: the tokens carry an
 	// expiry, so building them per request keeps a cached entry valid for its
 	// whole 20-minute TTL.
@@ -190,7 +211,10 @@ struct CorsProxyResponse {
 }
 
 impl<'r> Responder<'r, 'static> for CorsProxyResponse {
-	fn respond_to(self, _request: &'r Request<'_>) -> rocket::response::Result<'static> {
+	fn respond_to(
+		self,
+		_request: &'r Request<'_>
+	) -> rocket::response::Result<'static> {
 		let mut response = Response::new();
 
 		// Forward the upstream status verbatim. Using `set_status` here means a
@@ -219,7 +243,11 @@ impl<'r> Responder<'r, 'static> for CorsProxyResponse {
 // library and this server share the same CORS/token behavior.
 
 #[get("/cors/<token>")]
-async fn corsProxy(token: &str, keyString: &rocket::State<String>, baseUrl: BaseUrl) -> Result<CorsProxyResponse, (Status, String)> {
+async fn corsProxy(
+	token: &str,
+	keyString: &rocket::State<String>,
+	baseUrl: BaseUrl
+) -> Result<CorsProxyResponse, (Status, String)> {
 	let decodedTokenAsBytes: Vec<u8> = URL_SAFE_NO_PAD.decode(&token).map_err(|e| (Status::BadRequest, e.to_string()))?;
 	let decodedToken: String = String::from_utf8(decodedTokenAsBytes).map_err(|e| (Status::BadRequest, e.to_string()))?;
 	let corsToken: CORSToken = serde_json::from_str(&decodedToken).map_err(|e| (Status::BadRequest, e.to_string()))?;
@@ -338,7 +366,10 @@ fn debugGetChannelCache(cache: &rocket::State<ChannelCache>) -> Result<String, (
 }
 
 #[get("/debugGenerateCorsToken?<toSign>")]
-fn debugGenerateCorsToken(toSign: String, keyString: &rocket::State<String>) -> Result<String, (Status, String)> {
+fn debugGenerateCorsToken(
+	toSign: String,
+	keyString: &rocket::State<String>
+) -> Result<String, (Status, String)> {
 	#[cfg(debug_assertions)]
 	{
 		let token = CORSToken::new(toSign, keyString.inner(), false).map_err(toRocketError)?;

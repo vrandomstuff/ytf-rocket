@@ -25,14 +25,22 @@ pub fn defaultChannelAvatarUrl(keyString: &str) -> Result<String, ApiError> {
 	return generateCorsUrl(defaultAvatar.to_string(), keyString, false);
 }
 
-pub fn generateCorsUrl(url: String, keyString: &str, rewriteContent: bool) -> Result<String, ApiError> {
+pub fn generateCorsUrl(
+	url: String,
+	keyString: &str,
+	rewriteContent: bool
+) -> Result<String, ApiError> {
 	let urlCORSToken = CORSToken::new(url, keyString, rewriteContent)?;
 	let urlTokenJson = serde_json::to_string(&urlCORSToken).map_err(|e| ApiError::internal(e.to_string()))?;
 	let urlToken = URL_SAFE_NO_PAD.encode(urlTokenJson);
 	return Ok(format!("/api/v1/cors/{}", urlToken));
 }
 
-pub fn rewriteUrls(input: &[u8], baseUrl: &str, keyString: &str) -> Result<Vec<u8>, ApiError> {
+pub fn rewriteUrls(
+	input: &[u8],
+	baseUrl: &str,
+	keyString: &str
+) -> Result<Vec<u8>, ApiError> {
 	let mut result = Vec::with_capacity(input.len());
 	let mut lastEnd = 0;
 
@@ -135,7 +143,11 @@ pub struct CORSToken {
 }
 
 impl CORSToken {
-	pub fn new(toSign: String, secret: &str, rewriteContent: bool) -> Result<CORSToken, ApiError> {
+	pub fn new(
+		toSign: String,
+		secret: &str,
+		rewriteContent: bool
+	) -> Result<CORSToken, ApiError> {
 		let expiresAt = (SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() + 25 * 60 * 60 * 1000) as u64; // 25 hours
 		let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).map_err(|e| ApiError::internal(e.to_string()))?;
 
@@ -154,7 +166,10 @@ impl CORSToken {
 		});
 	}
 
-	pub fn verify(&self, secret: &str) -> bool {
+	pub fn verify(
+		&self,
+		secret: &str
+	) -> bool {
 		let now = (SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()) as u64;
 		if (now > self.exp) {
 			return false;

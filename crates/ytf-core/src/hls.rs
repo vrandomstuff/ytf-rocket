@@ -33,7 +33,10 @@ pub struct M3u8 {
 }
 
 /// Read a `KEY=value` or `KEY="value"` attribute from an HLS tag payload.
-fn attribute<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+fn attribute<'a>(
+	line: &'a str,
+	key: &str
+) -> Option<&'a str> {
 	let prefix = format!("{key}=");
 	let mut offset = 0;
 
@@ -116,7 +119,10 @@ fn url_itag(url: &str) -> u32 {
 	return 0;
 }
 
-pub async fn getM3u8(yt: &Innertube, videoId: &str) -> Result<M3u8, ApiError> {
+pub async fn getM3u8(
+	yt: &Innertube,
+	videoId: &str
+) -> Result<M3u8, ApiError> {
 	let options = GetVideoInfoOptions {
 		client: Some("VISIONOS".into()),
 		..Default::default()

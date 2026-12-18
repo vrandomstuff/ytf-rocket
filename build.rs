@@ -140,7 +140,11 @@ fn main() {
 	fs::write(&outputPath, generateModule(&assets)).unwrap_or_else(|e| panic!("failed to write {}: {}", outputPath.display(), e));
 }
 
-fn collectAssets(root: &Path, dir: &Path, assets: &mut Vec<Asset>) {
+fn collectAssets(
+	root: &Path,
+	dir: &Path,
+	assets: &mut Vec<Asset>
+) {
 	let entries = match fs::read_dir(dir) {
 		Ok(entries) => entries,
 		Err(e) => panic!("failed to read {}: {}", dir.display(), e)
@@ -193,7 +197,10 @@ fn collectAssets(root: &Path, dir: &Path, assets: &mut Vec<Asset>) {
 	}
 }
 
-fn validateRoute(route: &str, relative: &str) {
+fn validateRoute(
+	route: &str,
+	relative: &str
+) {
 	// Rocket route paths are static URIs. `<`, `>`, `?`, `#`, `%` and spaces
 	// would change their meaning (or be rejected), so fail the build instead of
 	// emitting a handler that cannot be mounted safely.
@@ -268,7 +275,10 @@ fn generateModule(assets: &[Asset]) -> String {
 	code
 }
 
-fn generateLicenses(webDir: &Path, distDir: &Path) -> Result<(), String> {
+fn generateLicenses(
+	webDir: &Path,
+	distDir: &Path
+) -> Result<(), String> {
 	let mut data = fetchLicenses(webDir)?;
 
 	// EXTRA_PACKAGES is empty by default, but keep the insertion path so a
@@ -338,7 +348,10 @@ fn extraToPackage(extra: &ExtraPackage) -> Package {
 	}
 }
 
-fn collectLicenseTexts(data: &BTreeMap<String, Vec<Package>>, distDir: &Path) -> Result<HashMap<String, String>, String> {
+fn collectLicenseTexts(
+	data: &BTreeMap<String, Vec<Package>>,
+	distDir: &Path
+) -> Result<HashMap<String, String>, String> {
 	let licenseDir = distDir.join("licenses");
 	fs::create_dir_all(&licenseDir).map_err(|e| format!("failed to create {}: {}", licenseDir.display(), e))?;
 
@@ -403,7 +416,11 @@ fn httpAgent() -> ureq::Agent {
 	ureq::Agent::new_with_config(config)
 }
 
-fn warnDownloadFailure(name: &str, url: &str, error: &str) {
+fn warnDownloadFailure(
+	name: &str,
+	url: &str,
+	error: &str
+) {
 	println!(
 		"cargo:warning=license download failed for {name} ({}); its license text will be omitted. Do not publish this server without reviewing that license: {}",
 		url,
@@ -411,7 +428,10 @@ fn warnDownloadFailure(name: &str, url: &str, error: &str) {
 	);
 }
 
-fn downloadLicense(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
+fn downloadLicense(
+	agent: &ureq::Agent,
+	url: &str
+) -> Result<Vec<u8>, String> {
 	let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
 	if !response.status().is_success() {
 		return Err(format!("HTTP {}", response.status()));
@@ -500,7 +520,10 @@ fn rstripAscii(bytes: &[u8]) -> &[u8] {
 	&bytes[..end]
 }
 
-fn writeIfChanged(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn writeIfChanged(
+	path: &Path,
+	bytes: &[u8]
+) -> Result<(), String> {
 	match fs::read(path) {
 		Ok(existing) if existing == bytes => return Ok(()),
 		Ok(_) => {}
@@ -511,7 +534,10 @@ fn writeIfChanged(path: &Path, bytes: &[u8]) -> Result<(), String> {
 	fs::write(path, bytes).map_err(|e| format!("failed to write {}: {}", path.display(), e))
 }
 
-fn writeIfChangedHtml(path: &Path, content: &str) -> Result<(), String> {
+fn writeIfChangedHtml(
+	path: &Path,
+	content: &str
+) -> Result<(), String> {
 	if let Ok(existing) = fs::read_to_string(path) {
 		// The timestamp changes every run; compare without it so an unchanged
 		// page is not rewritten (and web/dist is not needlessly touched).
@@ -530,7 +556,10 @@ fn stripTimestamp(text: &str) -> String {
 		.join("\n")
 }
 
-fn pruneStaleLicenseFiles(licenseDir: &Path, expected: &HashSet<String>) -> Result<(), String> {
+fn pruneStaleLicenseFiles(
+	licenseDir: &Path,
+	expected: &HashSet<String>
+) -> Result<(), String> {
 	let entries = fs::read_dir(licenseDir).map_err(|e| format!("failed to read {}: {}", licenseDir.display(), e))?;
 
 	for entry in entries {
@@ -548,7 +577,10 @@ fn pruneStaleLicenseFiles(licenseDir: &Path, expected: &HashSet<String>) -> Resu
 	Ok(())
 }
 
-fn render(data: &BTreeMap<String, Vec<Package>>, licenseTexts: &HashMap<String, String>) -> String {
+fn render(
+	data: &BTreeMap<String, Vec<Package>>,
+	licenseTexts: &HashMap<String, String>
+) -> String {
 	let mut packageCount = 0usize;
 	let mut sections = String::new();
 

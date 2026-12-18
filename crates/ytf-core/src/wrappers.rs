@@ -43,7 +43,10 @@ pub fn defaultChannelAvatarUrl(keyString: &str) -> Result<String, ApiError> {
 
 // Widens a v2 `Video` into the v1 shape. `channelAvatar` is passed in so the
 // caller can sign it once for the whole response.
-pub fn videoToVideoV1(video: Video, channelAvatar: String) -> VideoV1 {
+pub fn videoToVideoV1(
+	video: Video,
+	channelAvatar: String
+) -> VideoV1 {
 	return VideoV1 {
 		id: video.id,
 		thumbnail: video.thumbnail,
@@ -89,7 +92,10 @@ pub async fn getChannelMetadata(
 // on `SearchResultItem::Video` and pass the inner `SearchVideoItem` in here.
 // Sync now that the per-hit channel lookup is gone; the only fallible step left
 // is signing the thumbnail URL.
-pub fn searchVideoItemToVideo(item: &SearchVideoItem, keyString: &str) -> Result<Video, ApiError> {
+pub fn searchVideoItemToVideo(
+	item: &SearchVideoItem,
+	keyString: &str
+) -> Result<Video, ApiError> {
 	// YouTube lists thumbnails smallest-to-largest, but pick the largest explicitly
 	// so the order of `thumbnails` can't silently degrade the image quality.
 	let thumbnail = item
