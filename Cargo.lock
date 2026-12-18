@@ -3465,25 +3465,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "ytf-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "hmac",
+ "innertube-rs",
+ "moka",
+ "regex",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ytf-rocket"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hex",
- "hmac",
- "innertube-rs",
  "moka",
- "regex",
  "reqwest 0.13.5",
  "rocket",
- "rquickjs",
  "serde",
  "serde_json",
- "sha2",
  "time",
  "tokio",
  "ureq",
+ "ytf-core",
 ]
 
 [[package]]

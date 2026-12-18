@@ -1,5 +1,5 @@
 
-name: Build iOS Server
+name: Build iOS Library
 
 on:
   workflow_dispatch:
@@ -24,26 +24,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml 
-
-      - name: Install frontend dependencies
-        working-directory: web
-        run: pnpm install --frozen-lockfile
-
-      - name: Build frontend
-        working-directory: web
-        run: pnpm build
-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -52,7 +32,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Build server
+      - name: Build library
         env:
           # rustc links `aarch64-apple-ios` as iOS 10.0 by default, but the C
           # libraries (rquickjs, aws-lc) are compiled against the SDK version.
@@ -62,32 +42,14 @@ jobs:
           # `-miphoneos-version-min=18.0`. iOS 18.0 is the floor: the symbol is
           # hidden for everything below iOS 13.
           IPHONEOS_DEPLOYMENT_TARGET: "18.0"
-        run: cargo build --release --target aarch64-apple-ios
+        run: cargo build -p ytf-core --lib --release --target aarch64-apple-ios
 
-      - name: Find server executable
-        id: binary
-        shell: bash
-        run: |
-          BINARY=$(cargo metadata --no-deps --format-version 1 \
-            | jq -r --arg manifest "$GITHUB_WORKSPACE/Cargo.toml" \
-              '.packages[]
-              | select(.manifest_path == $manifest)
-              | .targets[]
-              | select(.kind | index("bin"))
-              | .name' \
-            | head -n 1)
-
-          if [ -z "$BINARY" ]; then
-            echo "No binary target found"
-            exit 1
-          fi
-
-          echo "name=$BINARY" >> "$GITHUB_OUTPUT"
-
-      - name: Upload iOS executable
+      - name: Upload iOS libraries
         uses: actions/upload-artifact@v4
         with:
-          name: rocket-server-ios-arm64
-          path: target/aarch64-apple-ios/release/${{ steps.binary.outputs.name }}
+          name: ytf-core-ios-arm64
+          path: |
+            target/aarch64-apple-ios/release/libytf_core.a
+            target/aarch64-apple-ios/release/libytf_core.dylib
           if-no-files-found: error
           retention-days: 30

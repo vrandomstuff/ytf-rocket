@@ -1,6 +1,6 @@
-use crate::innertube;
+use crate::ApiError;
+use innertube_rs::Innertube;
 use innertube_rs::models::video::GetVideoInfoOptions;
-use rocket::http::Status;
 
 #[derive(Debug)]
 struct AudioRendition {
@@ -116,16 +116,15 @@ fn url_itag(url: &str) -> u32 {
 	return 0;
 }
 
-pub async fn getM3u8(videoId: String) -> Result<M3u8, (Status, String)> {
-	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
+pub async fn getM3u8(yt: &Innertube, videoId: &str) -> Result<M3u8, ApiError> {
 	let options = GetVideoInfoOptions {
 		client: Some("VISIONOS".into()),
 		..Default::default()
 	};
 	let info = yt
-		.get_basic_info(&videoId, Some(&options))
+		.get_basic_info(videoId, Some(&options))
 		.await
-		.map_err(|e| (Status::ServiceUnavailable, e.to_string()))?;
+		.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?;
 	// `videoDetails` is optional in innertube-rs and only supplies the cosmetic
 	// title for the web player, so fall back to a placeholder instead of failing
 	// the playlist for a response that still has usable `streamingData`.
@@ -139,7 +138,7 @@ pub async fn getM3u8(videoId: String) -> Result<M3u8, (Status, String)> {
 		.streaming_data
 		.as_ref()
 		.and_then(|sd| sd.hls_manifest_url.as_deref())
-		.ok_or((Status::BadGateway, "No HLS manifest URL in player response".to_string()))?;
+		.ok_or(ApiError::badGateway("No HLS manifest URL in player response".to_string()))?;
 
 	// The variant master groups audio into many language renditions that some
 	// players (e.g. VLC, most likely hls.js) handle poorly. Fetch it and build a simple two-track
@@ -150,12 +149,12 @@ pub async fn getM3u8(videoId: String) -> Result<M3u8, (Status, String)> {
 		.get(hls_url)
 		.send()
 		.await
-		.map_err(|e| (Status::BadGateway, e.to_string()))?
+		.map_err(|e| ApiError::badGateway(e.to_string()))?
 		.error_for_status()
-		.map_err(|e| (Status::BadGateway, e.to_string()))?
+		.map_err(|e| ApiError::badGateway(e.to_string()))?
 		.text()
 		.await
-		.map_err(|e| (Status::BadGateway, e.to_string()))?;
+		.map_err(|e| ApiError::badGateway(e.to_string()))?;
 
 	let (audios, variants) = parse_master_playlist(&manifest);
 
@@ -169,7 +168,7 @@ pub async fn getM3u8(videoId: String) -> Result<M3u8, (Status, String)> {
 					.as_deref()
 					.is_some_and(|c| c.starts_with("avc1"))
 		})
-		.ok_or((Status::BadGateway, "No 720p AVC video variant in HLS master playlist".to_string()))?;
+		.ok_or(ApiError::badGateway("No 720p AVC video variant in HLS master playlist".to_string()))?;
 
 	// Pick the audio the chosen variant references via `AUDIO="<group>"`; YouTube's
 	// manifest carries no `acont=original` marker any more, so filtering on that
@@ -182,7 +181,7 @@ pub async fn getM3u8(videoId: String) -> Result<M3u8, (Status, String)> {
 
 			(rendition.is_original, group_match, url_itag(&rendition.url))
 		})
-		.ok_or((Status::BadGateway, "No audio rendition in HLS master playlist".to_string()))?;
+		.ok_or(ApiError::badGateway("No audio rendition in HLS master playlist".to_string()))?;
 
 	return Ok(M3u8 {
 		title,

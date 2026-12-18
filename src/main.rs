@@ -19,8 +19,6 @@ TODO: (in order of most importent to least importent)
 #[macro_use]
 extern crate rocket;
 
-mod hls;
-mod wrappers;
 // `build.rs` generates this file in OUT_DIR from `web/dist/`. It contains one
 // `#[get]` handler per frontend file plus `fileRoutes()`, which returns all of
 // them as a `Vec<rocket::Route>` so they can be mounted in one call.
@@ -29,10 +27,7 @@ mod webAssets {
 }
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use hls::{M3u8, getM3u8};
-use innertube_rs::Innertube;
 use moka::future::Cache;
-use regex::bytes::Regex;
 use reqwest::{
 	Client,
 	header::{ACCEPT_LANGUAGE, HeaderMap, HeaderValue, USER_AGENT}
@@ -42,12 +37,12 @@ use rocket::http::Status;
 use rocket::request::Request;
 use rocket::response::{Responder, Response};
 use std::io::Cursor;
-use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use tokio::sync::OnceCell;
-use wrappers::{CORSToken, Channel, Video, VideoV1, defaultChannelAvatarUrl, generateCorsUrl, getChannelMetadata, videoToVideoV1, ytSearch};
-
-static URL_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^https?://\S+$").unwrap());
+use ytf_core::cors::{CORSToken, generateCorsUrl, proxySkippedHeaders, rewriteUrls};
+use ytf_core::hls::{M3u8, getM3u8};
+use ytf_core::wrappers::{Channel, Video, VideoV1, defaultChannelAvatarUrl, getChannelMetadata, videoToVideoV1, ytSearch};
+use ytf_core::{ApiError, ErrorKind, Innertube};
 
 // Global Innertube client container
 static innertubeCache: OnceCell<Innertube> = OnceCell::const_new();
@@ -58,6 +53,18 @@ type SearchCache = Cache<(String, u64), Vec<Video>>;
 type ChannelCache = Cache<String, Channel>;
 // TTL: 20 minutes, No max
 type M3u8Cache = Cache<String, M3u8>;
+
+fn toRocketError(error: ApiError) -> (Status, String) {
+	let status = match error.kind {
+		ErrorKind::BadRequest => Status::BadRequest,
+		ErrorKind::ServiceUnavailable => Status::ServiceUnavailable,
+		ErrorKind::BadGateway => Status::BadGateway,
+		ErrorKind::Internal => Status::InternalServerError
+	};
+
+	return (status, error.message);
+}
+
 pub async fn innertube() -> Result<&'static Innertube, String> {
 	innertubeCache
 		.get_or_try_init(|| async {
@@ -70,9 +77,10 @@ pub async fn innertube() -> Result<&'static Innertube, String> {
 
 #[get("/channelMetadata?<channelId>")]
 async fn apiGetChannelMetadata(channelId: String, cache: &rocket::State<ChannelCache>, keyString: &rocket::State<String>) -> Result<String, (Status, String)> {
+	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
 	// Upstream/YouTube failures are reported as 503 instead of panicking; only a
 	// serialization bug can produce a 500.
-	let channel = getChannelMetadata(channelId, (**cache).clone(), (**keyString).clone()).await?;
+	let channel = getChannelMetadata(yt, channelId, cache.inner(), keyString.inner()).await.map_err(toRocketError)?;
 	return serde_json::to_string(&channel).map_err(|e| (Status::InternalServerError, e.to_string()));
 }
 
@@ -83,7 +91,8 @@ async fn apiSearch(q: String, page: u64, cache: &rocket::State<SearchCache>, key
 		return Err((Status::BadRequest, format!("page must be 1-20, got {}", page)));
 	}
 
-	let videos = ytSearch(q, page, (**cache).clone(), (**keyString).clone()).await?;
+	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
+	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner()).await.map_err(toRocketError)?;
 
 	return serde_json::to_string(&videos).map_err(|e| (Status::InternalServerError, e.to_string()));
 }
@@ -99,9 +108,10 @@ async fn apiSearchV1(q: String, page: u64, cache: &rocket::State<SearchCache>, k
 		return Err((Status::BadRequest, format!("page must be 1-20, got {}", page)));
 	}
 
-	let videos = ytSearch(q, page, (**cache).clone(), (**keyString).clone()).await?;
+	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
+	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner()).await.map_err(toRocketError)?;
 	// The token is the same for every hit, so sign it once and clone it in.
-	let channelAvatar = defaultChannelAvatarUrl((**keyString).clone())?;
+	let channelAvatar = defaultChannelAvatarUrl(keyString.inner()).map_err(toRocketError)?;
 	let videosV1: Vec<VideoV1> = videos.into_iter().map(|video| videoToVideoV1(video, channelAvatar.clone())).collect();
 
 	return serde_json::to_string(&videosV1).map_err(|e| (Status::InternalServerError, e.to_string()));
@@ -149,7 +159,8 @@ async fn apiGetM3u8(videoId: &str, keyString: &rocket::State<String>, cache: &ro
 	let m3u8: M3u8 = match cache.get(videoId).await {
 		Some(cached) => cached,
 		None => {
-			let fetched = getM3u8(videoId.to_string()).await?;
+			let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
+			let fetched = getM3u8(yt, videoId).await.map_err(toRocketError)?;
 			cache.insert(videoId.to_string(), fetched.clone()).await;
 			fetched
 		}
@@ -159,8 +170,8 @@ async fn apiGetM3u8(videoId: &str, keyString: &rocket::State<String>, cache: &ro
 	// prepending the base URL is enough; adding a separator would double the slash.
 	// The renditions are HLS *media* playlists, whose segment URIs are relative
 	// to the googlevideo URL, so mark them for body rewriting in corsProxy.
-	let audioUrl = format!("{}{}", baseUrl.0, generateCorsUrl(m3u8.audio, keyString.to_string(), true)?);
-	let videoUrl = format!("{}{}", baseUrl.0, generateCorsUrl(m3u8.video, keyString.to_string(), true)?);
+	let audioUrl = format!("{}{}", baseUrl.0, generateCorsUrl(m3u8.audio, keyString.inner(), true).map_err(toRocketError)?);
+	let videoUrl = format!("{}{}", baseUrl.0, generateCorsUrl(m3u8.video, keyString.inner(), true).map_err(toRocketError)?);
 
 	return Ok(format!(
 		"#EXTM3U\n#EXT-X-VERSION:4\n#VIDEO_TITLE:{}\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"{}\"\n#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={},AUDIO=\"audio\"\n{}",
@@ -204,98 +215,8 @@ impl<'r> Responder<'r, 'static> for CorsProxyResponse {
 	}
 }
 
-fn rewriteUrls(input: &[u8], baseUrl: &str, keyString: &str) -> Result<Vec<u8>, (Status, String)> {
-	let mut result = Vec::with_capacity(input.len());
-	let mut lastEnd = 0;
-
-	for mat in URL_REGEX.find_iter(input) {
-		result.extend_from_slice(&input[lastEnd..mat.start()]);
-
-		let url = std::str::from_utf8(mat.as_bytes())
-			.map_err(|e| (Status::BadRequest, e.to_string()))?
-			.to_string();
-
-		let rewritten = generateCorsUrl(url, keyString.to_string(), false)?;
-
-		result.extend_from_slice(baseUrl.as_bytes());
-		result.extend_from_slice(rewritten.as_bytes());
-
-		lastEnd = mat.end();
-	}
-
-	result.extend_from_slice(&input[lastEnd..]);
-
-	Ok(result)
-}
-
-// Headers that must not be echoed back to the client. The upstream response
-// describes YouTube's origin/connection, so forwarding these would either apply
-// the wrong policy to *our* origin or make the browser reject the response:
-// - `content-length` is recomputed by Rocket from the body we actually write,
-// - the hop-by-hop headers describe the upstream TCP connection, not the response,
-// - CORS/embedding headers are checked against our origin, not YouTube's, and an
-//   upstream `access-control-allow-origin` can contradict our own CORS answers,
-// - cookie headers would set/clear cookies for our origin,
-// - HSTS/Alt-Svc/pinning/`clear-site-data` get remembered for our origin, so an
-//   upstream one would silently change how the browser talks to us,
-// - `x-content-type-options: nosniff` breaks loaded assets when the upstream sends
-//   no `content-type` and the fallback below is `application/octet-stream`,
-// - `vary`/`report-to`/`nel`/`link`/`refresh` change how our response is cached,
-//   reported, preloaded or followed, and none of them describe the body,
-// - `www-authenticate` is dropped because a login prompt for our origin makes no
-//   sense: the proxy may return the upstream 401, but the credentials being asked
-//   for are YouTube's, not ours.
-// Deliberately *not* skipped: `content-type`, `content-encoding` (reqwest strips it
-// when it decompresses), `content-range`/`accept-ranges` (needed for HLS seeking),
-// `cache-control`/`etag`/`last-modified`/`expires` (the proxy sets no cache policy).
-
-const proxySkippedHeaders: [&str; 45] = [
-	"content-length",
-	"transfer-encoding",
-	"connection",
-	"keep-alive",
-	"proxy-connection",
-	"upgrade",
-	"te",
-	"trailer",
-	"proxy-authenticate",
-	"proxy-authorization",
-	"access-control-allow-origin",
-	"access-control-allow-credentials",
-	"access-control-allow-methods",
-	"access-control-allow-headers",
-	"access-control-expose-headers",
-	"access-control-max-age",
-	"timing-allow-origin",
-	"cross-origin-embedder-policy",
-	"cross-origin-opener-policy",
-	"cross-origin-resource-policy",
-	"vary",
-	"set-cookie",
-	"set-cookie2",
-	"cookie",
-	"strict-transport-security",
-	"alt-svc",
-	"public-key-pins",
-	"public-key-pins-report-only",
-	"expect-ct",
-	"clear-site-data",
-	"content-security-policy",
-	"content-security-policy-report-only",
-	"x-frame-options",
-	"x-content-type-options",
-	"x-xss-protection",
-	"permissions-policy",
-	"feature-policy",
-	"referrer-policy",
-	"origin-agent-cluster",
-	"report-to",
-	"reporting-endpoints",
-	"nel",
-	"www-authenticate",
-	"link",
-	"refresh"
-];
+// `rewriteUrls` and `proxySkippedHeaders` live in `ytf-core::cors` so the iOS
+// library and this server share the same CORS/token behavior.
 
 #[get("/cors/<token>")]
 async fn corsProxy(token: &str, keyString: &rocket::State<String>, baseUrl: BaseUrl) -> Result<CorsProxyResponse, (Status, String)> {
@@ -303,7 +224,7 @@ async fn corsProxy(token: &str, keyString: &rocket::State<String>, baseUrl: Base
 	let decodedToken: String = String::from_utf8(decodedTokenAsBytes).map_err(|e| (Status::BadRequest, e.to_string()))?;
 	let corsToken: CORSToken = serde_json::from_str(&decodedToken).map_err(|e| (Status::BadRequest, e.to_string()))?;
 
-	if (!corsToken.verify(keyString.to_string())) {
+	if (!corsToken.verify(keyString.inner())) {
 		return Err((Status::Unauthorized, "The CORSToken has expired or is not valid".to_string()));
 	}
 
@@ -375,7 +296,7 @@ async fn corsProxy(token: &str, keyString: &rocket::State<String>, baseUrl: Base
 		.map_err(|e| (Status::BadGateway, e.to_string()))?;
 
 	if (corsToken.rewriteResponseContent) {
-		body = rewriteUrls(&body, &baseUrl.0, keyString)?;
+		body = rewriteUrls(&body, &baseUrl.0, keyString.inner()).map_err(toRocketError)?;
 	}
 
 	return Ok(CorsProxyResponse {
@@ -420,7 +341,7 @@ fn debugGetChannelCache(cache: &rocket::State<ChannelCache>) -> Result<String, (
 fn debugGenerateCorsToken(toSign: String, keyString: &rocket::State<String>) -> Result<String, (Status, String)> {
 	#[cfg(debug_assertions)]
 	{
-		let token = CORSToken::new(toSign, keyString.to_string(), false)?;
+		let token = CORSToken::new(toSign, keyString.inner(), false).map_err(toRocketError)?;
 		return serde_json::to_string(&token).map_err(|e| (Status::InternalServerError, e.to_string()));
 	}
 	#[cfg(not(debug_assertions))]
