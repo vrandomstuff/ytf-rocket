@@ -2,6 +2,7 @@
 #![allow(unused_parens)]
 
 pub mod cors;
+pub mod ffi;
 pub mod hls;
 pub mod wrappers;
 

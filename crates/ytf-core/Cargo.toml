@@ -16,6 +16,8 @@ sha2 = "0.11.1"
 hex = "0.4.3"
 base64 = "0.23.1"
 regex = "1.13.1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util"] }
+getrandom = "0.4.3"
 
 # innertube-rs always pulls in rquickjs, and rquickjs-sys ships no prebuilt
 # bindings for aarch64-apple-ios (it errors out with "try the `bindgen`

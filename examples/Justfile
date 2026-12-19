@@ -1,0 +1,17 @@
+[windows]
+set shell := ["powershell.exe", "-NoLogo", "-Command"]
+
+LIB_PATH := env_var_or_default("LIB_PATH", "target/release")
+
+CFLAGS := "-I../crates/ytf-core/include -Ivendored/ -L" + LIB_PATH + " -lytf_core"
+all: (_cc "ffiSearch")
+[windows]
+[private]
+_cc input:
+	gcc {{input}}.c {{CFLAGS}} -o out/{{input}}.exe
+
+[unix]
+[private]
+_cc input:
+	gcc {{input}}.c {{CFLAGS}} -o out/{{input}}
+

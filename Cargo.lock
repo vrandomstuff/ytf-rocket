@@ -3469,6 +3469,7 @@ name = "ytf-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "getrandom 0.4.3",
  "hex",
  "hmac",
  "innertube-rs",
@@ -3478,6 +3479,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
 ]
 
 [[package]]
