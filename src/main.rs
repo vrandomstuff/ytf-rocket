@@ -84,7 +84,7 @@ async fn apiGetChannelMetadata(
 	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
 	// Upstream/YouTube failures are reported as 503 instead of panicking; only a
 	// serialization bug can produce a 500.
-	let channel = getChannelMetadata(yt, channelId, cache.inner(), keyString.inner())
+	let channel = getChannelMetadata(yt, channelId, cache.inner(), keyString.inner(), false)
 		.await
 		.map_err(toRocketError)?;
 	return serde_json::to_string(&channel).map_err(|e| (Status::InternalServerError, e.to_string()));
@@ -103,7 +103,7 @@ async fn apiSearch(
 	}
 
 	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
-	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner()).await.map_err(toRocketError)?;
+	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner(), false).await.map_err(toRocketError)?;
 
 	return serde_json::to_string(&videos).map_err(|e| (Status::InternalServerError, e.to_string()));
 }
@@ -125,9 +125,9 @@ async fn apiSearchV1(
 	}
 
 	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
-	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner()).await.map_err(toRocketError)?;
+	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner(), false).await.map_err(toRocketError)?;
 	// The token is the same for every hit, so sign it once and clone it in.
-	let channelAvatar = defaultChannelAvatarUrl(keyString.inner()).map_err(toRocketError)?;
+	let channelAvatar = defaultChannelAvatarUrl(keyString.inner(), false).map_err(toRocketError)?;
 	let videosV1: Vec<VideoV1> = videos.into_iter().map(|video| videoToVideoV1(video, channelAvatar.clone())).collect();
 
 	return serde_json::to_string(&videosV1).map_err(|e| (Status::InternalServerError, e.to_string()));
@@ -191,8 +191,16 @@ async fn apiGetM3u8(
 	// prepending the base URL is enough; adding a separator would double the slash.
 	// The renditions are HLS *media* playlists, whose segment URIs are relative
 	// to the googlevideo URL, so mark them for body rewriting in corsProxy.
-	let audioUrl = format!("{}{}", baseUrl.0, generateCorsUrl(m3u8.audio, keyString.inner(), true).map_err(toRocketError)?);
-	let videoUrl = format!("{}{}", baseUrl.0, generateCorsUrl(m3u8.video, keyString.inner(), true).map_err(toRocketError)?);
+	let audioUrl = format!(
+		"{}{}",
+		baseUrl.0,
+		generateCorsUrl(m3u8.audio, keyString.inner(), true, false).map_err(toRocketError)?
+	);
+	let videoUrl = format!(
+		"{}{}",
+		baseUrl.0,
+		generateCorsUrl(m3u8.video, keyString.inner(), true, false).map_err(toRocketError)?
+	);
 
 	return Ok(format!(
 		"#EXTM3U\n#EXT-X-VERSION:4\n#VIDEO_TITLE:{}\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"{}\"\n#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={},AUDIO=\"audio\"\n{}",

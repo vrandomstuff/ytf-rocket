@@ -53,16 +53,18 @@ void ytfBytesFree(uint8_t* ptrValue, size_t len);
 /*
  * Search YouTube.
  * Returns a JSON array of Video objects (`id`, `thumbnail`, `channel`, `channelName`, `title`).
+ * If `rawUrls` is true, thumbnail/channel URLs are returned as raw upstream URLs instead of signed /api/v1/cors/ URLs.
  * Caller frees the returned string with `ytfStringFree`.
  */
-char* ytfSearch(YtfContext* ctx, const char* query, uint64_t page, char** outError);
+char* ytfSearch(YtfContext* ctx, const char* query, uint64_t page, bool rawUrls, char** outError);
 
 /*
  * Get channel metadata.
  * Returns a JSON Channel object (`id`, `name`, `avatar`, `description`, `banner`).
+ * If `rawUrls` is true, avatar/banner URLs are returned as raw upstream URLs instead of signed /api/v1/cors/ URLs.
  * Caller frees the returned string with `ytfStringFree`.
  */
-char* ytfChannelMetadata(YtfContext* ctx, const char* channelId, char** outError);
+char* ytfChannelMetadata(YtfContext* ctx, const char* channelId, bool rawUrls, char** outError);
 
 /*
  * Get m3u8 rendition info.
@@ -75,15 +77,17 @@ char* ytfGetM3u8(YtfContext* ctx, const char* videoId, char** outError);
  * Get a rendered HLS master playlist for a video.
  * `baseUrl` should be the server origin (e.g. "https://example.com") and is prepended
  * to signed /api/v1/cors/ URLs.
+ * If `rawUrls` is true, the raw media URLs are returned instead of signed /api/v1/cors/ URLs.
  * Caller frees the returned string with `ytfStringFree`.
  */
-char* ytfGetM3u8Playlist(YtfContext* ctx, const char* videoId, const char* baseUrl, char** outError);
+char* ytfGetM3u8Playlist(YtfContext* ctx, const char* videoId, const char* baseUrl, bool rawUrls, char** outError);
 
 /*
  * Generate a signed CORS proxy URL path (`/api/v1/cors/<token>`).
+ * If `raw` is true, returns `url` unchanged.
  * Caller frees the returned string with `ytfStringFree`.
  */
-char* ytfGenerateCorsUrl(const char* url, const char* keyString, bool rewriteContent, char** outError);
+char* ytfGenerateCorsUrl(const char* url, const char* keyString, bool rewriteContent, bool raw, char** outError);
 
 /*
  * Create a signed CORS token as JSON.
@@ -106,9 +110,10 @@ uint8_t* ytfRewriteUrls(const uint8_t* input, size_t inputLen, const char* baseU
 
 /*
  * Return the default channel avatar CORS URL.
+ * If `raw` is true, returns the raw upstream avatar URL instead of a signed /api/v1/cors/ URL.
  * Caller frees the returned string with `ytfStringFree`.
  */
-char* ytfDefaultChannelAvatarUrl(const char* keyString, char** outError);
+char* ytfDefaultChannelAvatarUrl(const char* keyString, bool raw, char** outError);
 
 /* Map a status name ("BadRequest", "ServiceUnavailable", "BadGateway", "Internal") to a YtfStatus code; returns -1 for unknown names, or YTF_STATUS_NULL_POINTER when `name` is NULL. */
 int32_t ytfStatusCodeFromName(const char* name);

@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
 	}
 	err = NULL;
 
-	char *results = ytfSearch(ctx, *searchQuery, 1, &err);
+	char *results = ytfSearch(ctx, *searchQuery, 1, false, &err);
 	if (!results) {
 		fprintf(stderr, "Failed to search: %s\n", err ? err : "(unknown)");
 		ytfStringFree(err);

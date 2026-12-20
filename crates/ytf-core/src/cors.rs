@@ -21,15 +21,22 @@ pub const defaultAvatar: &str = "https://yt3.googleusercontent.com/a/default-use
 
 // Signed URL for the placeholder avatar. Built once per response and cloned into
 // every hit, since the token is identical for all of them.
-pub fn defaultChannelAvatarUrl(keyString: &str) -> Result<String, ApiError> {
-	return generateCorsUrl(defaultAvatar.to_string(), keyString, false);
+pub fn defaultChannelAvatarUrl(
+	keyString: &str,
+	raw: bool
+) -> Result<String, ApiError> {
+	return generateCorsUrl(defaultAvatar.to_string(), keyString, false, raw);
 }
 
 pub fn generateCorsUrl(
 	url: String,
 	keyString: &str,
-	rewriteContent: bool
+	rewriteContent: bool,
+	raw: bool
 ) -> Result<String, ApiError> {
+	if raw {
+		return Ok(url);
+	}
 	let urlCORSToken = CORSToken::new(url, keyString, rewriteContent)?;
 	let urlTokenJson = serde_json::to_string(&urlCORSToken).map_err(|e| ApiError::internal(e.to_string()))?;
 	let urlToken = URL_SAFE_NO_PAD.encode(urlTokenJson);
@@ -51,7 +58,7 @@ pub fn rewriteUrls(
 			.map_err(|e| ApiError::badRequest(e.to_string()))?
 			.to_string();
 
-		let rewritten = generateCorsUrl(url, keyString, false)?;
+		let rewritten = generateCorsUrl(url, keyString, false, false)?;
 
 		result.extend_from_slice(baseUrl.as_bytes());
 		result.extend_from_slice(rewritten.as_bytes());

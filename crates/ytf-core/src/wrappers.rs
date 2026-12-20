@@ -37,8 +37,11 @@ pub struct VideoV1 {
 
 // Signed URL for the placeholder avatar. Built once per response and cloned into
 // every hit, since the token is identical for all of them.
-pub fn defaultChannelAvatarUrl(keyString: &str) -> Result<String, ApiError> {
-	return generateCorsUrl(defaultAvatar.to_string(), keyString, false);
+pub fn defaultChannelAvatarUrl(
+	keyString: &str,
+	raw: bool
+) -> Result<String, ApiError> {
+	return generateCorsUrl(defaultAvatar.to_string(), keyString, false, raw);
 }
 
 // Widens a v2 `Video` into the v1 shape. `channelAvatar` is passed in so the
@@ -61,7 +64,8 @@ pub async fn getChannelMetadata(
 	yt: &Innertube,
 	channelId: String,
 	cache: &Cache<String, Channel>,
-	keyString: &str
+	keyString: &str,
+	raw: bool
 ) -> Result<Channel, ApiError> {
 	if let Some(cachedResults) = cache.get(&channelId).await {
 		return Ok(cachedResults);
@@ -73,8 +77,8 @@ pub async fn getChannelMetadata(
 		.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?;
 	// `transpose` turns `Option<Result<T, E>>` into `Result<Option<T>, E>` so a
 	// missing banner/avatar stays `None` while a failing token encode propagates.
-	let banner = about.banner.map(|url| generateCorsUrl(url, keyString, false)).transpose()?;
-	let avatar = about.avatar.map(|url| generateCorsUrl(url, keyString, false)).transpose()?;
+	let banner = about.banner.map(|url| generateCorsUrl(url, keyString, false, raw)).transpose()?;
+	let avatar = about.avatar.map(|url| generateCorsUrl(url, keyString, false, raw)).transpose()?;
 	let channel = Channel {
 		id: about.channel_id,
 		name: about.title,
@@ -94,7 +98,8 @@ pub async fn getChannelMetadata(
 // is signing the thumbnail URL.
 pub fn searchVideoItemToVideo(
 	item: &SearchVideoItem,
-	keyString: &str
+	keyString: &str,
+	raw: bool
 ) -> Result<Video, ApiError> {
 	// YouTube lists thumbnails smallest-to-largest, but pick the largest explicitly
 	// so the order of `thumbnails` can't silently degrade the image quality.
@@ -104,7 +109,7 @@ pub fn searchVideoItemToVideo(
 		.max_by_key(|thumb| thumb.width.saturating_mul(thumb.height))
 		.map(|thumb| thumb.url.clone())
 		.unwrap_or_default();
-	let thumbnailUrl = generateCorsUrl(thumbnail, keyString, false)?;
+	let thumbnailUrl = generateCorsUrl(thumbnail, keyString, false, raw)?;
 	// `channel_id` can be empty for odd result types, so avoid emitting a bare URL.
 	let channel = if item.channel_id.is_empty() { String::new() } else { item.channel_id.clone() };
 
@@ -122,7 +127,8 @@ pub async fn ytSearch(
 	q: String,
 	page: u64,
 	cache: &Cache<(String, u64), Vec<Video>>,
-	keyString: &str
+	keyString: &str,
+	raw: bool
 ) -> Result<Vec<Video>, ApiError> {
 	// Cache key includes both query and page
 	let cacheKey = (q.clone(), page);
@@ -140,7 +146,7 @@ pub async fn ytSearch(
 		let mut videos = Vec::new();
 		for item in items {
 			if let SearchResultItem::Video(video) = item {
-				videos.push(searchVideoItemToVideo(video, keyString)?);
+				videos.push(searchVideoItemToVideo(video, keyString, raw)?);
 			}
 		}
 		return Ok(videos);

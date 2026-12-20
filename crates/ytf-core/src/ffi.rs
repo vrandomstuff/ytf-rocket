@@ -191,11 +191,13 @@ pub extern "C" fn ytfBytesFree(
 }
 
 /// Search YouTube. Returns a JSON array of `Video` objects. Caller frees with `ytfStringFree`.
+/// If `rawUrls` is true, thumbnail/channel URLs are returned as raw upstream URLs instead of signed /api/v1/cors/ URLs.
 #[unsafe(no_mangle)]
 pub extern "C" fn ytfSearch(
 	ctx: *mut YtfContext,
 	query: *const c_char,
 	page: u64,
+	rawUrls: bool,
 	outError: *mut *mut c_char
 ) -> *mut c_char {
 	clearError(outError);
@@ -213,7 +215,7 @@ pub extern "C" fn ytfSearch(
 	let ctx = unsafe { &*ctx };
 	let result = ctx.runtime.block_on(async {
 		let yt = getInnertube(ctx).await?;
-		return ytSearch(yt, query, page, &ctx.searchCache, &ctx.keyString).await;
+		return ytSearch(yt, query, page, &ctx.searchCache, &ctx.keyString, rawUrls).await;
 	});
 	match result {
 		Ok(videos) => match serde_json::to_string(&videos) {
@@ -231,10 +233,12 @@ pub extern "C" fn ytfSearch(
 }
 
 /// Get channel metadata. Returns a JSON `Channel` object. Caller frees with `ytfStringFree`.
+/// If `rawUrls` is true, avatar/banner URLs are returned as raw upstream URLs instead of signed /api/v1/cors/ URLs.
 #[unsafe(no_mangle)]
 pub extern "C" fn ytfChannelMetadata(
 	ctx: *mut YtfContext,
 	channelId: *const c_char,
+	rawUrls: bool,
 	outError: *mut *mut c_char
 ) -> *mut c_char {
 	clearError(outError);
@@ -252,7 +256,7 @@ pub extern "C" fn ytfChannelMetadata(
 	let ctx = unsafe { &*ctx };
 	let result = ctx.runtime.block_on(async {
 		let yt = getInnertube(ctx).await?;
-		return getChannelMetadata(yt, channelId, &ctx.channelCache, &ctx.keyString).await;
+		return getChannelMetadata(yt, channelId, &ctx.channelCache, &ctx.keyString, rawUrls).await;
 	});
 	match result {
 		Ok(channel) => match serde_json::to_string(&channel) {
@@ -320,12 +324,14 @@ pub extern "C" fn ytfGetM3u8(
 
 /// Get a rendered HLS master playlist for a video. `baseUrl` should be the
 /// server origin (e.g. "https://example.com") and is prepended to signed /api/v1/cors/ URLs.
+/// If `rawUrls` is true, the raw media URLs are returned instead of signed /api/v1/cors/ URLs.
 /// Caller frees with `ytfStringFree`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ytfGetM3u8Playlist(
 	ctx: *mut YtfContext,
 	videoId: *const c_char,
 	baseUrl: *const c_char,
+	rawUrls: bool,
 	outError: *mut *mut c_char
 ) -> *mut c_char {
 	clearError(outError);
@@ -358,8 +364,8 @@ pub extern "C" fn ytfGetM3u8Playlist(
 				fetched
 			}
 		};
-		let audioUrl = format!("{}{}", baseUrl, generateCorsUrl(m3u8.audio, &ctx.keyString, true)?);
-		let videoUrl = format!("{}{}", baseUrl, generateCorsUrl(m3u8.video, &ctx.keyString, true)?);
+		let audioUrl = if rawUrls { m3u8.audio } else { format!("{}{}", baseUrl, generateCorsUrl(m3u8.audio, &ctx.keyString, true, false)?) };
+		let videoUrl = if rawUrls { m3u8.video } else { format!("{}{}", baseUrl, generateCorsUrl(m3u8.video, &ctx.keyString, true, false)?) };
 		return Ok::<String, ApiError>(format!(
 			"#EXTM3U\n#EXT-X-VERSION:4\n#VIDEO_TITLE:{}\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"{}\"\n#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={},AUDIO=\"audio\"\n{}",
 			m3u8.title, audioUrl, m3u8.videoBandwidth, m3u8.videoRes, videoUrl
@@ -375,11 +381,13 @@ pub extern "C" fn ytfGetM3u8Playlist(
 }
 
 /// Generate a signed CORS proxy URL path (`/api/v1/cors/<token>`). Caller frees with `ytfStringFree`.
+/// If `raw` is true, returns `url` unchanged.
 #[unsafe(no_mangle)]
 pub extern "C" fn ytfGenerateCorsUrl(
 	url: *const c_char,
 	keyString: *const c_char,
 	rewriteContent: bool,
+	raw: bool,
 	outError: *mut *mut c_char
 ) -> *mut c_char {
 	clearError(outError);
@@ -390,6 +398,9 @@ pub extern "C" fn ytfGenerateCorsUrl(
 			return ptr::null_mut();
 		}
 	};
+	if raw {
+		return returnString(url, outError);
+	}
 	let keyString = match cStrToString(keyString) {
 		Ok(value) => value,
 		Err(e) => {
@@ -397,7 +408,7 @@ pub extern "C" fn ytfGenerateCorsUrl(
 			return ptr::null_mut();
 		}
 	};
-	match generateCorsUrl(url, &keyString, rewriteContent) {
+	match generateCorsUrl(url, &keyString, rewriteContent, false) {
 		Ok(value) => return returnString(value, outError),
 		Err(e) => {
 			setError(outError, e.message);
@@ -518,12 +529,17 @@ pub extern "C" fn ytfRewriteUrls(
 }
 
 /// Return the default channel avatar CORS URL. Caller frees with `ytfStringFree`.
+/// If `raw` is true, returns the raw upstream avatar URL instead of a signed /api/v1/cors/ URL.
 #[unsafe(no_mangle)]
 pub extern "C" fn ytfDefaultChannelAvatarUrl(
 	keyString: *const c_char,
+	raw: bool,
 	outError: *mut *mut c_char
 ) -> *mut c_char {
 	clearError(outError);
+	if raw {
+		return returnString(defaultAvatar.to_string(), outError);
+	}
 	let keyString = match cStrToString(keyString) {
 		Ok(value) => value,
 		Err(e) => {
@@ -531,7 +547,7 @@ pub extern "C" fn ytfDefaultChannelAvatarUrl(
 			return ptr::null_mut();
 		}
 	};
-	match generateCorsUrl(defaultAvatar.to_string(), &keyString, false) {
+	match generateCorsUrl(defaultAvatar.to_string(), &keyString, false, false) {
 		Ok(value) => return returnString(value, outError),
 		Err(e) => {
 			setError(outError, e.message);
@@ -544,9 +560,7 @@ pub extern "C" fn ytfDefaultChannelAvatarUrl(
 /// Provided so C callers can map errors if they construct their own handling; most FFI
 /// functions report the message via `outError`.
 #[unsafe(no_mangle)]
-pub extern "C" fn ytfStatusCodeFromName(
-	name: *const c_char
-) -> i32 {
+pub extern "C" fn ytfStatusCodeFromName(name: *const c_char) -> i32 {
 	let name = match cStrToString(name) {
 		Ok(value) => value,
 		Err(_) => return YtfStatus::NullPointer as i32
