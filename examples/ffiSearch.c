@@ -6,7 +6,7 @@
 
 int main(int argc, char **argv) {
 	char *err = NULL;
-	// flag.h sets paramaters by default to -<param name> not --<param name> so i need to have - at the start of the name to use --
+	// flag.h sets paramaters to -<param name> not --<param name> so i need to have - at the start of the name to use --
 	bool *help = flag_bool("-help", false, "Print this help");
 	char **searchQuery = flag_str("-search", NULL, "Search query");
 
@@ -34,8 +34,8 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 	err = NULL;
-
-	char *results = ytfSearch(ctx, *searchQuery, 1, false, &err);
+	
+	char *results = ytfSearch(ctx, *searchQuery, 1, true, &err);
 	if (!results) {
 		fprintf(stderr, "Failed to search: %s\n", err ? err : "(unknown)");
 		ytfStringFree(err);

@@ -101,6 +101,19 @@ async fn getInnertube(ctx: &YtfContext) -> Result<&Innertube, ApiError> {
 		.await;
 }
 
+// Run blocking FFI work on a dedicated thread with a larger stack.
+// The Windows UI thread (Flutter) has a small default stack, and debug async
+// state machines can overflow it when polled via block_on on the caller thread.
+fn runOnCallerStackThread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+	std::thread::Builder::new()
+		.name("ytf-ffi".into())
+		.stack_size(8 * 1024 * 1024)
+		.spawn(f)
+		.expect("failed to spawn ytf worker thread")
+		.join()
+		.unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+}
+
 /// Create a new context. `keyString` is a hex string used to sign CORS tokens.
 /// If `keyString` is null or empty, a random 32-byte key is generated.
 /// Returns null on failure.
@@ -212,10 +225,13 @@ pub extern "C" fn ytfSearch(
 			return ptr::null_mut();
 		}
 	};
-	let ctx = unsafe { &*ctx };
-	let result = ctx.runtime.block_on(async {
-		let yt = getInnertube(ctx).await?;
-		return ytSearch(yt, query, page, &ctx.searchCache, &ctx.keyString, rawUrls).await;
+	let ctxPtr = ctx as usize;
+	let result = runOnCallerStackThread(move || {
+		let ctx = unsafe { &*(ctxPtr as *mut YtfContext) };
+		ctx.runtime.block_on(async {
+			let yt = getInnertube(ctx).await?;
+			return ytSearch(yt, query, page, &ctx.searchCache, &ctx.keyString, rawUrls).await;
+		})
 	});
 	match result {
 		Ok(videos) => match serde_json::to_string(&videos) {
@@ -253,10 +269,13 @@ pub extern "C" fn ytfChannelMetadata(
 			return ptr::null_mut();
 		}
 	};
-	let ctx = unsafe { &*ctx };
-	let result = ctx.runtime.block_on(async {
-		let yt = getInnertube(ctx).await?;
-		return getChannelMetadata(yt, channelId, &ctx.channelCache, &ctx.keyString, rawUrls).await;
+	let ctxPtr = ctx as usize;
+	let result = runOnCallerStackThread(move || {
+		let ctx = unsafe { &*(ctxPtr as *mut YtfContext) };
+		ctx.runtime.block_on(async {
+			let yt = getInnertube(ctx).await?;
+			return getChannelMetadata(yt, channelId, &ctx.channelCache, &ctx.keyString, rawUrls).await;
+		})
 	});
 	match result {
 		Ok(channel) => match serde_json::to_string(&channel) {
@@ -293,15 +312,18 @@ pub extern "C" fn ytfGetM3u8(
 			return ptr::null_mut();
 		}
 	};
-	let ctx = unsafe { &*ctx };
-	let result = ctx.runtime.block_on(async {
-		if let Some(cached) = ctx.m3u8Cache.get(&videoId).await {
-			return Ok(cached);
-		}
-		let yt = getInnertube(ctx).await?;
-		let fetched = getM3u8(yt, &videoId).await?;
-		ctx.m3u8Cache.insert(videoId.clone(), fetched.clone()).await;
-		return Ok::<M3u8, ApiError>(fetched);
+	let ctxPtr = ctx as usize;
+	let result = runOnCallerStackThread(move || {
+		let ctx = unsafe { &*(ctxPtr as *mut YtfContext) };
+		ctx.runtime.block_on(async {
+			if let Some(cached) = ctx.m3u8Cache.get(&videoId).await {
+				return Ok(cached);
+			}
+			let yt = getInnertube(ctx).await?;
+			let fetched = getM3u8(yt, &videoId).await?;
+			ctx.m3u8Cache.insert(videoId.clone(), fetched.clone()).await;
+			return Ok::<M3u8, ApiError>(fetched);
+		})
 	});
 	match result {
 		Ok(m3u8) => {
@@ -353,23 +375,26 @@ pub extern "C" fn ytfGetM3u8Playlist(
 			return ptr::null_mut();
 		}
 	};
-	let ctx = unsafe { &*ctx };
-	let result = ctx.runtime.block_on(async {
-		let m3u8: M3u8 = match ctx.m3u8Cache.get(&videoId).await {
-			Some(cached) => cached,
-			None => {
-				let yt = getInnertube(ctx).await?;
-				let fetched = getM3u8(yt, &videoId).await?;
-				ctx.m3u8Cache.insert(videoId.clone(), fetched.clone()).await;
-				fetched
-			}
-		};
-		let audioUrl = if rawUrls { m3u8.audio } else { format!("{}{}", baseUrl, generateCorsUrl(m3u8.audio, &ctx.keyString, true, false)?) };
-		let videoUrl = if rawUrls { m3u8.video } else { format!("{}{}", baseUrl, generateCorsUrl(m3u8.video, &ctx.keyString, true, false)?) };
-		return Ok::<String, ApiError>(format!(
-			"#EXTM3U\n#EXT-X-VERSION:4\n#VIDEO_TITLE:{}\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"{}\"\n#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={},AUDIO=\"audio\"\n{}",
-			m3u8.title, audioUrl, m3u8.videoBandwidth, m3u8.videoRes, videoUrl
-		));
+	let ctxPtr = ctx as usize;
+	let result = runOnCallerStackThread(move || {
+		let ctx = unsafe { &*(ctxPtr as *mut YtfContext) };
+		ctx.runtime.block_on(async {
+			let m3u8: M3u8 = match ctx.m3u8Cache.get(&videoId).await {
+				Some(cached) => cached,
+				None => {
+					let yt = getInnertube(ctx).await?;
+					let fetched = getM3u8(yt, &videoId).await?;
+					ctx.m3u8Cache.insert(videoId.clone(), fetched.clone()).await;
+					fetched
+				}
+			};
+			let audioUrl = if rawUrls { m3u8.audio } else { format!("{}{}", baseUrl, generateCorsUrl(m3u8.audio, &ctx.keyString, true, false)?) };
+			let videoUrl = if rawUrls { m3u8.video } else { format!("{}{}", baseUrl, generateCorsUrl(m3u8.video, &ctx.keyString, true, false)?) };
+			return Ok::<String, ApiError>(format!(
+				"#EXTM3U\n#EXT-X-VERSION:4\n#VIDEO_TITLE:{}\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"{}\"\n#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION={},AUDIO=\"audio\"\n{}",
+				m3u8.title, audioUrl, m3u8.videoBandwidth, m3u8.videoRes, videoUrl
+			));
+		})
 	});
 	match result {
 		Ok(playlist) => return returnString(playlist, outError),
