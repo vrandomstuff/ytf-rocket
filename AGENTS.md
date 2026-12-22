@@ -19,8 +19,8 @@ Current state (verify before relying on it): search/watch frontend pages exist u
 ## CI
 
 - `.github/workflows/ios.yaml` is the only workflow ("Build iOS Library"). Manual dispatch, or push to `master` whose commit message contains `[IOS BUILD]` (job-level `if`; a normal commit does not build). It runs on `macos-15`, installs Rust target `aarch64-apple-ios`, then builds `cargo build -p ytf-core --lib --release --target aarch64-apple-ios` and uploads `target/aarch64-apple-ios/release/libytf_core.a` and `.dylib` as artifact `ytf-core-ios-arm64`. No frontend build step.
-- Load-bearing iOS details (do not remove):
-  - `crates/ytf-core/Cargo.toml` has a normal `[target.'cfg(target_os = "ios")'.dependencies]` entry for `rquickjs` with `bindgen`. `innertube-rs` pulls `rquickjs`; `rquickjs-sys` 0.14 ships no `aarch64-apple-ios` bindings. It must be a normal dependency (not build-dependency): edition 2024 / resolver v3 does not unify build-dependency features. Cargo unifies per target, so host builds keep bundled bindings and don't need libclang.
+- Load-bearing iOS/mobile target details (do not remove):
+  - `crates/ytf-core/Cargo.toml` has a normal `[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]` entry for `rquickjs` with `bindgen`. `innertube-rs` pulls `rquickjs`; `rquickjs-sys` 0.14 ships no prebuilt bindings for some mobile/NDK targets (notably `aarch64-apple-ios` and `aarch64-linux-android`). It must be a normal dependency (not build-dependency): edition 2024 / resolver v3 does not unify build-dependency features. Cargo unifies per target, so host builds keep bundled bindings and don't need libclang.
   - CI sets `IPHONEOS_DEPLOYMENT_TARGET: "18.0"`. rustc defaults `aarch64-apple-ios` to iOS 10.0, but C deps (`rquickjs`, `aws-lc`, `ring`) reference `___chkstk_darwin` (hidden below iOS 13), so the link fails without the higher deployment target. Don't lower below 13.0 or remove it.
 
 ## Layout
