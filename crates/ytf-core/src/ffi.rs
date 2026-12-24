@@ -16,6 +16,7 @@ pub struct YtfContext {
 	runtime: Runtime,
 	innertube: OnceCell<Innertube>,
 	searchCache: Cache<(String, u64), Vec<Video>>,
+	searchTokenCache: Cache<(String, u64), String>,
 	channelCache: Cache<String, Channel>,
 	m3u8Cache: Cache<String, M3u8>,
 	keyString: String
@@ -158,6 +159,7 @@ pub extern "C" fn ytfContextNew(
 		runtime,
 		innertube: OnceCell::new(),
 		searchCache: Cache::builder().time_to_live(Duration::from_hours(1)).max_capacity(5000).build(),
+		searchTokenCache: Cache::builder().time_to_live(Duration::from_hours(1)).max_capacity(5000).build(),
 		channelCache: Cache::builder().max_capacity(5000).time_to_live(Duration::from_hours(24)).build(),
 		m3u8Cache: Cache::builder().time_to_live(Duration::from_mins(20)).build(),
 		keyString
@@ -230,7 +232,7 @@ pub extern "C" fn ytfSearch(
 		let ctx = unsafe { &*(ctxPtr as *mut YtfContext) };
 		ctx.runtime.block_on(async {
 			let yt = getInnertube(ctx).await?;
-			return ytSearch(yt, query, page, &ctx.searchCache, &ctx.keyString, rawUrls).await;
+			return ytSearch(yt, query, page, &ctx.searchCache, &ctx.searchTokenCache, &ctx.keyString, rawUrls).await;
 		})
 	});
 	match result {

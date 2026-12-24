@@ -9,6 +9,7 @@ int main(int argc, char **argv) {
 	// flag.h sets paramaters to -<param name> not --<param name> so i need to have - at the start of the name to use --
 	bool *help = flag_bool("-help", false, "Print this help");
 	char **searchQuery = flag_str("-search", NULL, "Search query");
+	uint64_t *page = flag_uint64("-page", 1, "Search page");
 
 	if (!flag_parse(argc, argv)) {
 		flag_print_options(stderr);
@@ -35,7 +36,7 @@ int main(int argc, char **argv) {
 	}
 	err = NULL;
 	
-	char *results = ytfSearch(ctx, *searchQuery, 1, true, &err);
+	char *results = ytfSearch(ctx, *searchQuery, *page, true, &err);
 	if (!results) {
 		fprintf(stderr, "Failed to search: %s\n", err ? err : "(unknown)");
 		ytfStringFree(err);

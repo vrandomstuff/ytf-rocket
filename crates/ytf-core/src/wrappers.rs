@@ -127,6 +127,7 @@ pub async fn ytSearch(
 	q: String,
 	page: u64,
 	cache: &Cache<(String, u64), Vec<Video>>,
+	tokenCache: &Cache<(String, u64), String>,
 	keyString: &str,
 	raw: bool
 ) -> Result<Vec<Video>, ApiError> {
@@ -137,8 +138,6 @@ pub async fn ytSearch(
 	if let Some(cachedResults) = cache.get(&cacheKey).await {
 		return Ok(cachedResults);
 	}
-
-	let mut resultPage = yt.search(&q, None).await.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?;
 
 	// The cache stores `Video`s, so channels/playlists are dropped here. Taking a
 	// slice keeps `resultPage` intact, since we still need its continuation token.
@@ -152,14 +151,50 @@ pub async fn ytSearch(
 		return Ok(videos);
 	};
 
-	// Navigate to requested page
-	for walkingPage in 1..page {
-		let walkingCacheKey = (q.clone(), walkingPage + 1);
-		if let Some(token) = resultPage.continuation_token.as_deref() {
-			resultPage = yt.search(&q, Some(token)).await.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?;
-			cache.insert(walkingCacheKey, toVideos.clone()(&resultPage.items).await?).await;
-		} else {
+	// Resume from the latest cached continuation token before the requested page.
+	// A token stored at (q, n) was returned by page n and fetches page n+1.
+	let mut startPage: u64 = 1;
+	let mut startToken: Option<String> = None;
+	for n in (1..page).rev() {
+		if let Some(token) = tokenCache.get(&(q.clone(), n)).await {
+			startPage = n + 1;
+			startToken = Some(token);
 			break;
+		}
+	}
+
+	let mut resultPage = match startToken.as_deref() {
+		Some(token) => match yt.search(&q, Some(token)).await {
+			Ok(pageResult) => pageResult,
+			Err(_) => {
+				// Cached continuation token is stale/invalid; drop it and restart from scratch.
+				tokenCache.remove(&(q.clone(), startPage - 1)).await;
+				startPage = 1;
+				yt.search(&q, None).await.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?
+			}
+		},
+		None => yt.search(&q, None).await.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?
+	};
+
+	// Cache the fetched page's videos. This includes page 1 during a scratch walk
+	// and the resume-start page when jumping in via a cached continuation token.
+	if startPage != page {
+		cache.insert((q.clone(), startPage), toVideos.clone()(&resultPage.items).await?).await;
+	}
+	// Cache the continuation token for the fetched page so later requests can resume.
+	if let Some(token) = resultPage.continuation_token.as_deref() {
+		tokenCache.insert((q.clone(), startPage), token.to_string()).await;
+	}
+
+	// Walk the remaining pages, caching both videos and continuation tokens.
+	for walkingPage in startPage..page {
+		let Some(token) = resultPage.continuation_token.as_deref() else {
+			break;
+		};
+		resultPage = yt.search(&q, Some(token)).await.map_err(|e| ApiError::serviceUnavailable(e.to_string()))?;
+		cache.insert((q.clone(), walkingPage + 1), toVideos.clone()(&resultPage.items).await?).await;
+		if let Some(nextToken) = resultPage.continuation_token.as_deref() {
+			tokenCache.insert((q.clone(), walkingPage + 1), nextToken.to_string()).await;
 		}
 	}
 

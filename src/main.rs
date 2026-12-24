@@ -49,6 +49,9 @@ static innertubeCache: OnceCell<Innertube> = OnceCell::const_new();
 // In-memory cache for search results (expires after 1 hour, max 5000 entries).
 // Stores the flattened `Video` shape so a cache hit can be serialized directly.
 type SearchCache = Cache<(String, u64), Vec<Video>>;
+// In-memory cache for search continuation tokens (expires after 1 hour, max 5000 entries).
+// Keyed by (query, page) for the page that produced the token; value fetches page+1.
+type SearchTokenCache = Cache<(String, u64), String>;
 // TTL: 1 day, Max: 5000
 type ChannelCache = Cache<String, Channel>;
 // TTL: 20 minutes, No max
@@ -96,6 +99,7 @@ async fn apiSearch(
 	q: String,
 	page: u64,
 	cache: &rocket::State<SearchCache>,
+	tokenCache: &rocket::State<SearchTokenCache>,
 	keyString: &rocket::State<String>
 ) -> Result<String, (Status, String)> {
 	if page > 20 {
@@ -103,7 +107,7 @@ async fn apiSearch(
 	}
 
 	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
-	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner(), false).await.map_err(toRocketError)?;
+	let videos = ytSearch(yt, q, page, cache.inner(), tokenCache.inner(), keyString.inner(), false).await.map_err(toRocketError)?;
 
 	return serde_json::to_string(&videos).map_err(|e| (Status::InternalServerError, e.to_string()));
 }
@@ -118,6 +122,7 @@ async fn apiSearchV1(
 	q: String,
 	page: u64,
 	cache: &rocket::State<SearchCache>,
+	tokenCache: &rocket::State<SearchTokenCache>,
 	keyString: &rocket::State<String>
 ) -> Result<String, (Status, String)> {
 	if page > 20 {
@@ -125,7 +130,7 @@ async fn apiSearchV1(
 	}
 
 	let yt = innertube().await.map_err(|e| (Status::ServiceUnavailable, e))?;
-	let videos = ytSearch(yt, q, page, cache.inner(), keyString.inner(), false).await.map_err(toRocketError)?;
+	let videos = ytSearch(yt, q, page, cache.inner(), tokenCache.inner(), keyString.inner(), false).await.map_err(toRocketError)?;
 	// The token is the same for every hit, so sign it once and clone it in.
 	let channelAvatar = defaultChannelAvatarUrl(keyString.inner(), false).map_err(toRocketError)?;
 	let videosV1: Vec<VideoV1> = videos.into_iter().map(|video| videoToVideoV1(video, channelAvatar.clone())).collect();
@@ -358,6 +363,24 @@ fn debugGetVideoCache(cache: &rocket::State<SearchCache>) -> Result<String, (Sta
 	}
 }
 
+#[get("/debugGetSearchTokenCache")]
+fn debugGetSearchTokenCache(cache: &rocket::State<SearchTokenCache>) -> Result<String, (Status, String)> {
+	#[cfg(debug_assertions)]
+	{
+		let contents: Vec<serde_json::Value> = cache
+			.iter()
+			.map(|(key, token)| serde_json::json!({"query": key.0, "page": key.1, "token": token}))
+			.collect();
+
+		return serde_json::to_string(&contents).map_err(|e| (Status::InternalServerError, e.to_string()));
+	}
+	#[cfg(not(debug_assertions))]
+	{
+		let _ = cache;
+		return Ok("Only in debug mode".to_string());
+	}
+}
+
 #[get("/debugGetChannelCache")]
 fn debugGetChannelCache(cache: &rocket::State<ChannelCache>) -> Result<String, (Status, String)> {
 	#[cfg(debug_assertions)]
@@ -400,6 +423,7 @@ fn apiIndex() -> &'static str {
 /api/v1/search?q=<search query>&page=(page 1-20) - Same as /api/v2/search, but every Video also carries channelAvatar (signed /api/v1/cors/<token> URL of the default avatar, since search no longer looks channels up).
 /api/v2/channelMetadata?channelId=<channel id> - Get channel metadata for channelId
 /api/v2/debugGetVideoCache - Get the contents of the video cache DEBUG MODE ONLY
+/api/v2/debugGetSearchTokenCache - Get the contents of the search continuation token cache DEBUG MODE ONLY
 /api/v2/debugGetChannelCache - Get the contents of the channel cache DEBUG MODE ONLY
 
 Structs that are given in responses:
@@ -455,6 +479,7 @@ fn health(userAgent: UserAgent) -> Result<&'static str, Status> {
 #[launch]
 fn rocket() -> _ {
 	let searchCache: SearchCache = Cache::builder().time_to_live(Duration::from_hours(1)).max_capacity(5000).build();
+	let searchTokenCache: SearchTokenCache = Cache::builder().time_to_live(Duration::from_hours(1)).max_capacity(5000).build();
 	let channelCache: ChannelCache = Cache::builder().max_capacity(5000).time_to_live(Duration::from_hours(24)).build();
 	let m3u8Cache: M3u8Cache = Cache::builder().time_to_live(Duration::from_mins(20)).build();
 	let mut keyBytes = [0u8; 32];
@@ -465,6 +490,7 @@ fn rocket() -> _ {
 
 	rocket::build()
 		.manage(searchCache)
+		.manage(searchTokenCache)
 		.manage(channelCache)
 		.manage(m3u8Cache)
 		.manage(keyString)
@@ -487,6 +513,7 @@ fn rocket() -> _ {
 				corsProxy,
 				apiGetM3u8,
 				debugGetVideoCache,
+				debugGetSearchTokenCache,
 				debugGetChannelCache,
 				debugGenerateCorsToken
 			]
@@ -500,6 +527,7 @@ fn rocket() -> _ {
 				corsProxy,
 				apiGetM3u8,
 				debugGetVideoCache,
+				debugGetSearchTokenCache,
 				debugGetChannelCache,
 				debugGenerateCorsToken
 			]
